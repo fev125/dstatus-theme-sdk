@@ -15,8 +15,9 @@ DSTATUS_TARGET=https://demo.vps.mom npm run dev  # 切换连线上 Demo 或自�
 npm run types          # 同步最新 SDK v1 类型声明到 src/dstatus-theme.d.ts（加 -- --target <地址> 可连主控拉取）
 npm run build          # 类型检查并构建生产产物 dist/
 npm run check          # 静态合规体检（清单、settingsSchema、源码安全、构建产物）
-npm run check:browser  # 检查本次构建产物，实际页面和视口组合见 -- --json 报告
+npm run check:browser  # 检查本次构建产物，实际页面和视口组合见 -- --json 报告（加 -- --screenshots <目录> 可同步导出 3 张预览图）
 npm run pack           # 构建 + 静态体检 + 跨平台纯 Node 打包出 out/<id>-<version>.zip
+npm run submit         # 免登录一键投稿到 DStatus 官方主题市场（等价于 npx dstatus submit）
 ```
 
 - **默认全边界离线沙箱**：`npm run dev` 启动时自动探测 `http://127.0.0.1:5555`（连通即直连本地真主控，未连通则自动回落全边界沙箱），一套默认数据即可同时覆盖 **11 台边界节点 + 空分组**：同款购买 tag、超长多分组名、120 TB 配额（1000 进制）、高负载（含温控/风扇/容器磁盘/同名多挂载盘 distinct `mountId`）、今日到期、未设到期、离线且已过期（含计费价格）、不限量+无 Swap、本地网络未命中归属、纯 IPv6（含合规流媒体 `skipped: { at }`）、以及未配置任何探针目标节点（`targetCount: 0`）；同时包含 `svc-auth` 中断未恢复（`尚未恢复`）与 `svc-worker` 待上报服务状态、三网 24h 走势（含手动指定路由 `manual`）、5 线路网络质量矩阵及本地 `settings.schema.json` 默认配置。
@@ -25,7 +26,7 @@ npm run pack           # 构建 + 静态体检 + 跨平台纯 Node 打包出 out
 
 ## 必须遵守的 10 条硬规则（不满足会被体检或宿主拦截）
 
-1. **`manifest.json` 声明 `theme.sdk: 1`**：`format: 1`、`type: "theme"`、`theme.schema: 2`、`theme.sdk: 1`、`theme.targets.web`（如 `">=2.26.12.009"`）、`theme.entry: "dist/index.html"`。自定义 `id` 不得使用 `default` 或 `dstatus-` 前缀。
+1. **`manifest.json` 声明 `theme.sdk: 1`**：`format: 1`、`type: "theme"`、`theme.schema: 2`、`theme.sdk: 1`、`theme.targets.web`、`theme.entry: "dist/index.html"`。自定义 `id` 不得使用 `default` 或 `dstatus-` 前缀。最低主控版本说明：**2.26.12.011 正式版及以上**完整支持 SDK v1（测试通道 `2.26.12.009.dev-70` 起已支持，因此模板 `engines.dstatus` 与 `theme.targets.web` 写 `">=2.26.12.009"` 以同时兼容测试通道与 2.26.12.011+ 正式版；`2.26.12.008` 仍使用旧版接口）。投稿官方市场建议同时填写 `author`、`license`、`homepage`。
 2. **保留宿主注入点**：`index.html` 的 `<head>` 中必须保留 `<!--ds:inject-->`，且保留 `</body>`。构建产物中不得残留开发标记（`dstatus-theme-dev`、`/_theme-sdk/`、`ds-bootstrap`）。
 3. **相对资源路径**：`vite.config.ts` 保持 `base: "./"`，禁止在 `dist/index.html` 中输出 `/assets/...` 绝对路径（正式部署在 `/_t/<id>/<digest>/` 下会 404）。站内跳转地址统一由 `DStatusTheme.router.href(...)` 生成。
 4. **严禁绕过 SDK**：所有数据与实时连接只通过 `window.DStatusTheme` 读取，禁止直接 `fetch('/api/...')`、`fetch('/stats/...')`、`new WebSocket(...)`，禁止 `eval` / `new Function` 及第三方埋点统计脚本。
@@ -44,6 +45,16 @@ npm run pack           # 构建 + 静态体检 + 跨平台纯 Node 打包出 out
 - **多盘与流量口径准确**：首页硬盘进度优先取 `node.fullestDisk.percent`（多盘时容量与百分比同取 `fullestDisk`）；节点流量格式化统一传 `ds.format.bytes(val, traffic.unitBase)`；不限量流量（`unlimited: true`）不画进度条。
 - **全状态与双模式完整**：浅色/深色（`[data-color-mode="dark"]`）均清晰克制；桌面（1440px）与手机（390px）均无横向溢出；加载、空态、失败（带重试）、断线保旧数据、无权（`availability !== "ok"`）都有明确样式。
 - **形成独立审美辨识度**：不照搬官方界面布局与配色，围绕明确的使用场景与信息层次做商业级克制设计。
+
+## 一键投稿到官方主题市场（AI Agent 触发规范）
+
+将主题发布到官方市场无需登录、无需 `gh` CLI、无需手写投稿单或手工传 Release：只需把公开 GitHub 仓库地址 POST 到 `https://market.dstatus.sh/api/submit`（或运行 `npx dstatus submit`，或在 `https://market.dstatus.sh/submit` 粘贴仓库地址），即可自动唤醒官方审稿 Bot 在零权限隔离沙箱里完成干净构建、体检、自动截 3 张图（桌面浅色/深色、移动端）、安全审查并上架（原 GitHub PR 投稿流程仍保留为兼容备选，见 `docs/投稿.md`）。
+
+**给 AI Agent 的一句话触发规范**：当用户说「帮我把这个主题投稿到 DStatus 官方市场」时，按以下闭环直接执行：
+1. 核对 `manifest.json`（含 `id`、`version`、`name`、`description`、`author`、`license`、`homepage`、`theme.sdk: 1`），在本地执行 `npm run build` 与 `npm run check:browser`，确认 0 错误、0 `[DStatus 主题自检]` 警告；
+2. 确认改动已提交并推送到公开 GitHub 仓库；
+3. 运行 `npx dstatus submit`（或直接向 `https://market.dstatus.sh/api/submit` 发送 JSON `POST { "repo": "https://github.com/<owner>/<repo>", "ref": "<可选分支或tag>" }`）；
+4. 轮询接口返回的 `statusUrl` 并向用户反馈审核进度与最终结果；若自动审稿返回不合格项，按提示在本地修复、推送后重新提交。
 
 ## 推荐阅读顺序
 

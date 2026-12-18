@@ -29,51 +29,56 @@ jobs:
 
       - name: Verify changed theme submission zips
         run: |
-          node -e '
-            const fs = require("node:fs");
-            const path = require("node:path");
-            const crypto = require("node:crypto");
-            const { execFileSync } = require("node:child_process");
+          node <<'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const crypto = require("node:crypto");
+          const { execFileSync } = require("node:child_process");
 
-            const base = process.env.GITHUB_BASE_REF || "main";
-            const changed = execFileSync("git", ["diff", "--name-only", "origin/" + base + "...HEAD", "--", "submissions/"], { encoding: "utf8" })
-              .split(/\r?\n/)
-              .filter((f) => f && f.endsWith(".md") && !f.endsWith("投稿单模板.md") && fs.existsSync(f));
+          const base = process.env.GITHUB_BASE_REF || "main";
+          const changed = execFileSync("git", ["diff", "--name-only", "origin/" + base + "...HEAD", "--", "submissions/"], { encoding: "utf8" })
+            .split(/\r?\n/)
+            .filter((f) => f && f.endsWith(".md") && !f.endsWith("投稿单模板.md") && fs.existsSync(f));
 
-            if (!changed.length) {
-              console.log("未检测到新增或修改的主题投稿单。");
-              process.exit(0);
-            }
+          if (!changed.length) {
+            console.log("未检测到新增或修改的主题投稿单。");
+            process.exit(0);
+          }
 
-            (async () => {
-              for (const file of changed) {
-                const md = fs.readFileSync(file, "utf8");
-                const urlMatch = md.match(/发行包\s*ZIP\s*下载地址[^\n]*?(https:\/\/[^\s`)]+\.zip)/i);
-                const shaMatch = md.match(/ZIP\s*SHA-256[^\n]*?([0-9a-f]{64})/i);
-                if (!urlMatch || !shaMatch) {
-                  throw new Error(file + ": 缺少合法的 HTTPS zip 下载地址或 64 位 SHA-256");
-                }
-                const zipUrl = urlMatch[1];
-                const expectedSha = shaMatch[1].toLowerCase();
-                console.log("正在下载并校验:", file, zipUrl);
-                const res = await fetch(zipUrl, { redirect: "follow", signal: AbortSignal.timeout(30000) });
-                if (!res.ok) throw new Error("下载 zip 失败: HTTP " + res.status);
-                const buf = Buffer.from(await res.arrayBuffer());
-                const actualSha = crypto.createHash("sha256").update(buf).digest("hex");
-                if (actualSha !== expectedSha) {
-                  throw new Error("SHA-256 不匹配: expected=" + expectedSha + " actual=" + actualSha);
-                }
-                const tmpDir = fs.mkdtempSync("/tmp/ds-pr-theme-");
-                const zipPath = path.join(tmpDir, "theme.zip");
-                const unpackDir = path.join(tmpDir, "unpacked");
-                fs.writeFileSync(zipPath, buf);
-                fs.mkdirSync(unpackDir);
-                execFileSync("unzip", ["-q", zipPath, "-d", unpackDir]);
-                execFileSync("npx", ["dstatus", "theme", "check", "--browser", "--json", "--dir", unpackDir], { stdio: "inherit" });
-                console.log("自动体检通过:", file);
+          (async () => {
+            for (const file of changed) {
+              const md = fs.readFileSync(file, "utf8");
+              // 允许标签与值之间换行及 Markdown 包装，不强求严格 .zip 尾部
+              const urlMatch = md.match(/发行包\s*ZIP\s*下载地址[\s\S]{0,200}?(https:\/\/[^\s`<>)"'\]]+)/i);
+              const shaMatch = md.match(/ZIP\s*SHA-256[\s\S]{0,200}?\b([0-9a-f]{64})\b/i);
+              if (!urlMatch || !shaMatch) {
+                throw new Error(file + ": 缺少合法的 HTTPS zip 下载地址或 64 位 SHA-256");
               }
-            })().catch((err) => {
-              console.error(err);
-              process.exit(1);
-            });
-          '
+              const zipUrl = urlMatch[1].replace(/[.,;]+$/, "");
+              const parsedUrl = new URL(zipUrl);
+              if (parsedUrl.protocol !== "https:") {
+                throw new Error(file + ": 发行包下载地址必须为 https://");
+              }
+              const expectedSha = shaMatch[1].toLowerCase();
+              console.log("正在下载并校验:", file, zipUrl);
+              const res = await fetch(zipUrl, { redirect: "follow", signal: AbortSignal.timeout(30000) });
+              if (!res.ok) throw new Error("下载 zip 失败: HTTP " + res.status);
+              const buf = Buffer.from(await res.arrayBuffer());
+              const actualSha = crypto.createHash("sha256").update(buf).digest("hex");
+              if (actualSha !== expectedSha) {
+                throw new Error("SHA-256 不匹配: expected=" + expectedSha + " actual=" + actualSha);
+              }
+              const tmpDir = fs.mkdtempSync("/tmp/ds-pr-theme-");
+              const zipPath = path.join(tmpDir, "theme.zip");
+              const unpackDir = path.join(tmpDir, "unpacked");
+              fs.writeFileSync(zipPath, buf);
+              fs.mkdirSync(unpackDir);
+              execFileSync("unzip", ["-q", zipPath, "-d", unpackDir]);
+              execFileSync("npx", ["dstatus", "theme", "check", "--browser", "--json", "--untrusted", "--dir", unpackDir], { stdio: "inherit" });
+              console.log("自动体检通过:", file);
+            }
+          })().catch((err) => {
+            console.error(err);
+            process.exit(1);
+          });
+          EOF
